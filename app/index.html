@@ -4,7 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#14161a">
-<title>Luyện nói tiếng Anh – bản thử</title>
+<title>Luyện nói tiếng Anh</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Luyện nói">
 <style>
   :root{
     --bg:#14161a; --panel:#1d2026; --line:#2c3038; --ink:#f2f3f5; --mute:#9aa1ad;
@@ -13,7 +19,10 @@
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
     font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
-  body{display:flex;flex-direction:column;min-height:100dvh}
+  body{display:flex;flex-direction:column;min-height:100dvh;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+  #iosTip{margin:0 16px 8px;padding:12px 14px;border-radius:12px;background:var(--panel);border:1px solid var(--line);font-size:15px;line-height:1.45}
+  #iosTip b{color:#a9c6ff}
+  #iosTip button{margin-top:8px;padding:6px 12px;font-size:14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
   header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px}
   header h1{font-size:16px;font-weight:600;margin:0}
   .iconbtn{background:none;border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:8px 12px;font-size:15px}
@@ -35,7 +44,7 @@
   .keyrow input{flex:1;min-width:0}
   .keyrow button{flex:none;padding:0 14px;font-size:15px;font-weight:600;border-radius:10px;border:1px solid var(--wait);background:transparent;color:#a9c6ff}
   /* API key guide */
-  #guide{position:fixed;inset:0;z-index:20;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch}
+  #guide{position:fixed;inset:0;z-index:20;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
   #guide .gbar{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
   #guide .gbar h2{flex:1;font-size:18px;margin:0}
   #guide .gbar button{padding:8px 14px;font-size:15px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
@@ -94,6 +103,10 @@
   <button class="iconbtn" id="openSettings" aria-label="Cài đặt">Cài đặt</button>
 </header>
 
+<div id="iosTip" hidden>
+  Để dùng như app: bấm nút <b>Chia sẻ</b> (ô vuông có mũi tên lên) ở thanh dưới Safari → <b>Thêm vào MH chính</b> → <b>Thêm</b>. Sau đó mở app từ biểu tượng "Luyện nói".
+  <div><button type="button" id="iosTipClose">Đã hiểu</button></div>
+</div>
 <main>
   <div id="status">Chạm để bắt đầu</div>
   <div id="substatus">Nên đeo tai nghe để app không tự nghe lại giọng của chính nó.</div>
@@ -134,7 +147,7 @@
 
     <div class="gstep">
       <div class="gnum">1</div><h3>Mở trang Google AI Studio</h3>
-      <p>Bấm nút xanh "Mở trang lấy key" ở trên. Trang <code>aistudio.google.com/apikey</code> sẽ mở trong Chrome.</p>
+      <p>Bấm nút xanh "Mở trang lấy key" ở trên. Trang <code>aistudio.google.com/apikey</code> sẽ mở trong trình duyệt.</p>
       <figure>
         <svg viewBox="0 0 320 200" role="img" aria-label="Trình duyệt mở trang aistudio.google.com/apikey">
           <rect width="320" height="200" fill="#1d2026"/>
@@ -330,6 +343,7 @@
 (() => {
 'use strict';
 
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 // ---------- storage ----------
 const LS = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); }catch{ return d; } },
@@ -462,6 +476,7 @@ $('wipe').onclick = () => {
 $('exportLog').onclick = () => {
   const json = JSON.stringify({ exportedAt: new Date().toISOString(), settings: { ...settings, key: undefined }, memory, logs }, null, 1);
   if (window.AndroidBridge && AndroidBridge.share){ AndroidBridge.share(json.slice(0, 300000)); return; }
+  if (navigator.share){ navigator.share({ title: 'Nhật ký luyện nói', text: json.slice(0, 300000) }).catch(() => {}); return; }
   const blob = new Blob([json], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -630,12 +645,15 @@ class Session {
 
   async start(){
     setState('connecting', 'Đang kết nối…', '');
-    // mic first (needs user gesture)
+    // Audio must be unlocked inside the tap itself (iPhone), so create and resume before any await.
+    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) {}
+    const AC = window.AudioContext || window.webkitAudioContext;
+    this.inCtx = new AC();
+    this.outCtx = new AC();
+    const unlocked = Promise.all([this.inCtx.resume(), this.outCtx.resume()]);
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: {
       echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-    this.inCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-    this.outCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 });
-    await this.inCtx.resume(); await this.outCtx.resume();
+    await unlocked;
     const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
     await this.inCtx.audioWorklet.addModule(url);
     const src = this.inCtx.createMediaStreamSource(this.stream);
@@ -838,7 +856,7 @@ big.onclick = async () => {
   if (session){ session.stop(); return; }
   if (!settings.key){ openSheet(); sub.textContent = 'Cần nhập Gemini API key trước.'; return; }
   if (!navigator.mediaDevices || !window.AudioWorkletNode){
-    setState('off', 'Trình duyệt không hỗ trợ', 'Hãy cập nhật "Android System WebView" trong CH Play rồi mở lại app.'); return;
+    setState('off', 'Trình duyệt không hỗ trợ', (IS_IOS ? 'Cần iOS 15 trở lên. Hãy cập nhật iPhone rồi mở lại.' : 'Hãy cập nhật "Android System WebView" trong CH Play rồi mở lại app.')); return;
   }
   transcript.innerHTML = '';
   showTarget('', ''); showHeard('', false); showApp('');
@@ -849,7 +867,7 @@ big.onclick = async () => {
     if (s) { s.closed = true; try { s.stream && s.stream.getTracks().forEach(t => t.stop()); } catch {} }
     const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
     setState('off', denied ? 'Chưa có quyền micro' : 'Không khởi động được',
-      denied ? 'Vào Cài đặt điện thoại → Ứng dụng → Luyện nói → Quyền → bật Micro, rồi mở lại app.' : String(err && err.message || err));
+      denied ? (IS_IOS ? 'Vào Cài đặt iPhone → Safari → Micrô → chọn Cho phép (hoặc Hỏi), rồi mở lại app.' : 'Vào Cài đặt điện thoại → Ứng dụng → Luyện nói → Quyền → bật Micro, rồi mở lại app.') : String(err && err.message || err));
   }
 };
 stage.target.onclick = () => {
@@ -871,6 +889,12 @@ document.addEventListener('visibilitychange', () => {
 });
 
 if (!settings.key) sub.textContent = 'Lần đầu: vào Cài đặt, dán Gemini API key rồi chạm nút lớn.';
+// iPhone in Safari (not yet added to the home screen): show how to install
+try {
+  const standalone = window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  if (IS_IOS && !standalone && !localStorage.getItem('els_iostip')) $('iosTip').hidden = false;
+} catch (e) {}
+$('iosTipClose').onclick = () => { $('iosTip').hidden = true; try { localStorage.setItem('els_iostip', '1'); } catch (e) {} };
 })();
 </script>
 </body>
