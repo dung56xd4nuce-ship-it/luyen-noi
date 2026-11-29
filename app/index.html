@@ -36,6 +36,8 @@
   #heard{font-size:28px;font-weight:600;line-height:1.25;color:#9ee6bd;text-wrap:balance;overflow-wrap:anywhere;min-height:35px}
   #heard.live{color:#c9f5dc}
   #heardLbl{margin-top:14px}
+  .tr{font-size:19px;line-height:1.4;color:#c8cdd6;font-style:italic;text-wrap:balance;max-width:540px;min-height:0}
+  .tr.wait{color:var(--mute);font-size:15px}
   #appEn{font-size:30px;font-weight:700;line-height:1.25;color:#ffe3c4;text-wrap:balance;overflow-wrap:anywhere}
   #appVi{font-size:17px;line-height:1.4;color:var(--mute);text-wrap:pretty;max-width:520px;
     display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
@@ -113,12 +115,14 @@
   <section id="stage" aria-live="polite">
     <div class="lbl" id="appLbl" hidden>App nói</div>
     <div id="appEn"></div>
+    <div id="appEnVi" class="tr" hidden></div>
     <div id="appVi"></div>
     <div class="lbl" id="targetLbl" hidden>Câu mẫu · chạm để nghe lại</div>
     <div id="target" role="button"></div>
     <div id="targetVi"></div>
     <div class="lbl" id="heardLbl" hidden>Bạn vừa nói</div>
     <div id="heard"></div>
+    <div id="heardVi" class="tr" hidden></div>
   </section>
   <button id="big" class="off" aria-label="Bắt đầu hoặc dừng buổi luyện">Bắt đầu</button>
   <div class="row">
@@ -401,9 +405,54 @@ function splitAppText(text){
   const join = arr => arr.map(s => /[.!?…]$/.test(s) ? s : s + '.').join(' ');
   return { en: join(en), vi: join(vi) };
 }
-function showApp(text){
+// ---------- Vietnamese subtitles for English lines ----------
+const TR_MODELS = ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+const trCache = new Map();
+let trModelIdx = 0;
+async function translateVi(text){
+  const t = (text || '').trim();
+  if (!t || !settings.key) return '';
+  if (trCache.has(t)) return trCache.get(t);
+  const prompt = 'Dịch sang tiếng Việt tự nhiên, dễ hiểu cho người mới học tiếng Anh. Chỉ trả về bản dịch, không giải thích, không ngoặc kép.\n\n' + t;
+  for (let i = trModelIdx; i < TR_MODELS.length; i++){
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + TR_MODELS[i] + ':generateContent?key=' + encodeURIComponent(settings.key), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 400 } })
+      });
+      if (r.status === 404 || r.status === 400){ trModelIdx = i + 1; continue; }
+      if (!r.ok) return '';
+      const j = await r.json();
+      const out = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(x => x.text || '').join('').trim();
+      if (out){ trCache.set(t, out); if (trCache.size > 300) trCache.delete(trCache.keys().next().value); }
+      trModelIdx = i;
+      return out;
+    } catch (e) { return ''; }
+  }
+  return '';
+}
+const subs = {};
+function subtitle(elId, en, delay){
+  const el = $(elId), s = subs[elId] || (subs[elId] = { seq: 0, timer: null, last: '' });
+  clearTimeout(s.timer);
+  en = (en || '').trim();
+  if (!en){ el.hidden = true; el.textContent = ''; s.last = ''; return; }
+  if (en === s.last) return;
+  const run = async () => {
+    const my = ++s.seq; s.last = en;
+    if (trCache.has(en)){ el.textContent = trCache.get(en); el.classList.remove('wait'); el.hidden = false; return; }
+    if (el.hidden || !el.textContent){ el.textContent = 'Đang dịch…'; el.classList.add('wait'); el.hidden = false; }
+    const vi = await translateVi(en);
+    if (my !== s.seq) return;
+    if (vi){ el.textContent = vi; el.classList.remove('wait'); el.hidden = false; }
+    else { el.hidden = true; el.textContent = ''; s.last = ''; }
+  };
+  if (delay) s.timer = setTimeout(run, delay); else run();
+}
+function showApp(text, final){
   const { en, vi } = splitAppText(text || '');
   $('appEn').textContent = en; $('appVi').textContent = vi;
+  subtitle('appEnVi', en, final ? 0 : 900);
   $('appLbl').hidden = !(en || vi);
   // hide the separate model sentence when the app is already saying the same English
   const norm = s => s.toLowerCase().replace(/[^a-z' ]/g, '').replace(/\s+/g, ' ').trim();
@@ -414,6 +463,8 @@ function showApp(text){
 function showHeard(text, live){
   stage.heard.textContent = text || ''; stage.heard.classList.toggle('live', !!live);
   $('heardLbl').hidden = !text;
+  // translate only when the learner spoke English (not Vietnamese)
+  subtitle('heardVi', text && !VI_RE.test(text) ? text : '', live ? 900 : 0);
 }
 function vibrate(ms){ try{ navigator.vibrate && navigator.vibrate(ms); }catch{} }
 
@@ -780,7 +831,7 @@ class Session {
       showApp(this.appText);
     }
     if (sc.turnComplete){
-      if (this.aiLine) this.log('ai_said', { text: this.aiLine.textContent });
+      if (this.aiLine){ this.log('ai_said', { text: this.aiLine.textContent }); showApp(this.appText || '', true); }
       if (this.userLine){ this.log('user_said', { text: this.userLine.textContent }); }
       this.aiLine = null; this.userLine = null;
       this.renderStats();
