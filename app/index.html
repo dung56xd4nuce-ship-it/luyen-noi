@@ -43,6 +43,23 @@
     display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
   #targetLbl{margin-top:12px}
   .keyrow{display:flex;gap:8px}
+  #remBox{margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
+  #remBox h3{margin:0 0 4px;font-size:16px}
+  .remTop{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .switch{position:relative;width:52px;height:30px;flex:none}
+  .switch input{opacity:0;width:0;height:0;position:absolute}
+  .switch span{position:absolute;inset:0;border-radius:999px;background:#3a3f4a;transition:background .2s}
+  .switch span::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .2s}
+  .switch input:checked + span{background:var(--listen)}
+  .switch input:checked + span::after{transform:translateX(22px)}
+  .switch input:focus-visible + span{outline:3px solid var(--wait);outline-offset:2px}
+  .hours{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .hours label{margin:0;display:inline-flex;align-items:center;justify-content:center;min-width:58px;padding:10px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:16px;font-weight:600;cursor:pointer;font-variant-numeric:tabular-nums}
+  .hours input{position:absolute;opacity:0;width:0;height:0}
+  .hours label:has(input:checked){background:#1f4d36;border-color:var(--listen);color:#d6ffe8}
+  .remActs{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .remActs button{flex:1;min-width:130px;padding:12px;font-size:15px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+  #remWarn{margin-top:10px;font-size:14px;line-height:1.45;color:#ffd08a}
   .keyrow input{flex:1;min-width:0}
   .keyrow button{flex:none;padding:0 14px;font-size:15px;font-weight:600;border-radius:10px;border:1px solid var(--wait);background:transparent;color:#a9c6ff}
   /* API key guide */
@@ -332,6 +349,20 @@
     <input id="silence" type="number" min="500" max="4000" step="100">
     <div class="hint">Người mới cần thời gian nghĩ: 1500–2000 ms. Giảm nếu thấy app phản hồi chậm.</div>
 
+    <div id="remBox" hidden>
+      <div class="remTop">
+        <div><h3>Nhắc học</h3><div class="hint" style="margin:0">Thông báo hiện lên màn hình vào các giờ đã chọn.</div></div>
+        <label class="switch" aria-label="Bật nhắc học"><input type="checkbox" id="remOn"><span></span></label>
+      </div>
+      <div class="hours" id="remHours"><label><input type="checkbox" name="remHour" value="5" id="remH5">5h</label><label><input type="checkbox" name="remHour" value="6" id="remH6">6h</label><label><input type="checkbox" name="remHour" value="7" id="remH7">7h</label><label><input type="checkbox" name="remHour" value="8" id="remH8">8h</label><label><input type="checkbox" name="remHour" value="9" id="remH9">9h</label><label><input type="checkbox" name="remHour" value="10" id="remH10">10h</label><label><input type="checkbox" name="remHour" value="11" id="remH11">11h</label><label><input type="checkbox" name="remHour" value="12" id="remH12">12h</label><label><input type="checkbox" name="remHour" value="13" id="remH13">13h</label><label><input type="checkbox" name="remHour" value="14" id="remH14">14h</label><label><input type="checkbox" name="remHour" value="15" id="remH15">15h</label><label><input type="checkbox" name="remHour" value="16" id="remH16">16h</label><label><input type="checkbox" name="remHour" value="17" id="remH17">17h</label><label><input type="checkbox" name="remHour" value="18" id="remH18">18h</label><label><input type="checkbox" name="remHour" value="19" id="remH19">19h</label><label><input type="checkbox" name="remHour" value="20" id="remH20">20h</label><label><input type="checkbox" name="remHour" value="21" id="remH21">21h</label><label><input type="checkbox" name="remHour" value="22" id="remH22">22h</label><label><input type="checkbox" name="remHour" value="23" id="remH23">23h</label></div>
+      <div class="remActs">
+        <button type="button" id="remTest">Thử 1 thông báo</button>
+        <button type="button" id="remSys">Cài đặt thông báo</button>
+      </div>
+      <div id="remWarn" hidden></div>
+      <div class="hint">Máy Xiaomi: vào <b>Cài đặt thông báo</b> → <b>Tiết kiệm pin: Không hạn chế</b> và bật <b>Tự khởi động</b>, nếu không máy có thể chặn nhắc khi app đang tắt.</div>
+    </div>
+
     <label>Trí nhớ app đang có về bạn</label>
     <div id="memView"></div>
 
@@ -476,6 +507,41 @@ function renderMemory(){
   $('memView').textContent =
     `Số buổi: ${memory.sessions}\nMức: ${settings.level}\n\nCụm đã luyện:\n${ph || '(chưa có)'}\n\nĐiểm hay gặp khó:\n${df || '(chưa có)'}`;
 }
+// ---------- study reminders (Android app) ----------
+const HAS_REM = !!(window.AndroidBridge && AndroidBridge.getReminders);
+function remState(){ try { return JSON.parse(AndroidBridge.getReminders()); } catch (e) { return null; } }
+function renderReminders(){
+  if (!HAS_REM) return;
+  const st = remState(); if (!st) return;
+  $('remBox').hidden = false;
+  $('remOn').checked = !!st.enabled;
+  const on = String(st.hours || '').split(',').map(Number);
+  document.querySelectorAll('input[name=remHour]').forEach(c => { c.checked = on.includes(+c.value); });
+  $('remHours').style.opacity = st.enabled ? 1 : .45;
+  const warn = [];
+  if (st.enabled && st.notificationsAllowed === false) warn.push('Điện thoại đang chặn thông báo của app. Bấm "Cài đặt thông báo" để bật.');
+  if (st.enabled && st.exactAlarms === false) warn.push('Thông báo có thể đến trễ vài phút. Muốn đúng giờ: Cài đặt → Ứng dụng → Luyện nói → cho phép "Báo thức và lời nhắc".');
+  $('remWarn').textContent = warn.join(' '); $('remWarn').hidden = !warn.length;
+}
+function saveReminders(){
+  if (!HAS_REM) return;
+  const hrs = [...document.querySelectorAll('input[name=remHour]:checked')].map(c => c.value).join(',');
+  try { AndroidBridge.setReminders($('remOn').checked, hrs || '6,11,14,17,21'); } catch (e) {}
+  setTimeout(renderReminders, 400);
+}
+function syncReminderPhrases(){
+  if (!HAS_REM || !AndroidBridge.setReminderPhrases) return;
+  const list = memory.phrases.filter(p => !p.mastered).slice(-20).map(p => ({ en: p.phrase, vi: p.meaning_vi }));
+  try { AndroidBridge.setReminderPhrases(JSON.stringify(list)); } catch (e) {}
+}
+if (HAS_REM){
+  $('remOn').onchange = saveReminders;
+  document.querySelectorAll('input[name=remHour]').forEach(c => c.onchange = saveReminders);
+  $('remTest').onclick = () => { try { AndroidBridge.testReminder(); } catch (e) {} };
+  $('remSys').onclick = () => { try { AndroidBridge.openSettings('notify'); } catch (e) {} };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') renderReminders(); });
+  syncReminderPhrases();
+}
 function openSheet(){
   $('key').value = settings.key;
   const known = [...$('model').options].some(o => o.value === settings.model);
@@ -486,6 +552,7 @@ function openSheet(){
   $('level').value = String(settings.level);
   $('silence').value = settings.silence;
   renderMemory();
+  renderReminders();
   sheet.classList.add('open');
 }
 $('openSettings').onclick = openSheet;
@@ -634,6 +701,7 @@ function handleTool(fc){
     settings.level = Math.max(0, Math.min(3, a.level)); LS.set('els_level', settings.level);
   }
   LS.set('els_memory', memory);
+  if (fc.name === 'save_phrase') syncReminderPhrases();
   session && session.events.push({ t: Date.now(), type: 'tool', name: fc.name, args: a });
   addLine('t-sys', '[ghi nhớ: ' + fc.name + ']');
   return { result: 'ok' };
